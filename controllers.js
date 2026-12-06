@@ -9,6 +9,11 @@ const UNSEEN_BENCHMARK_SEEDS = [
   9017, 9018, 9019, 9020, 9021, 9022, 9023, 9024
 ];
 
+const HELD_OUT_TEST_PROFILES = [
+  { name: "Held-Out Asymmetric Surge", rates: { N: 0.42, S: 0.06, E: 0.30, W: 0.06 } },
+  { name: "Held-Out Cross-Shift", rates: { N: 0.10, S: 0.36, E: 0.12, W: 0.34 } }
+];
+
 class SeededRandom {
   constructor(seed) {
     this.seed = seed >>> 0;
@@ -39,32 +44,56 @@ class FixedTimeController {
 }
 
 class AdaptiveController {
-  constructor(minGreen = 8, maxGreen = 42) {
+  constructor(minGreen = 8, maxGreen = 42, minSwitchInterval = 6) {
     this.name = "Adaptive";
     this.minGreen = minGreen;
     this.maxGreen = maxGreen;
+    this.minSwitchInterval = minSwitchInterval;
+    this.timeSinceLastSwitch = minSwitchInterval;
   }
 
-  reset() {}
+  reset() {
+    this.timeSinceLastSwitch = this.minSwitchInterval;
+  }
 
   decide(state) {
+    this.timeSinceLastSwitch += 1.0;
+
     if (state.phaseElapsed < this.minGreen) {
       return 0;
     }
     if (state.phaseElapsed >= this.maxGreen) {
+      this.timeSinceLastSwitch = 0;
+      return 1;
+    }
+    if (this.timeSinceLastSwitch < this.minSwitchInterval) {
+      return 0;
+    }
+
+    const greenQueue =
+      state.activePhase === 0 ? state.queues.N + state.queues.S : state.queues.E + state.queues.W;
+    const waitingQueue =
+      state.activePhase === 0 ? state.queues.E + state.queues.W : state.queues.N + state.queues.S;
+    const waitingWait =
+      state.activePhase === 0
+        ? Math.min(40, state.waits.E + state.waits.W)
+        : Math.min(40, state.waits.N + state.waits.S);
+
+    if (greenQueue === 0 && (waitingQueue > 0 || waitingWait >= 8)) {
+      this.timeSinceLastSwitch = 0;
       return 1;
     }
 
-    const nsPressure = state.queues.N + state.queues.S + 0.15 * (state.waits.N + state.waits.S);
-    const ewPressure = state.queues.E + state.queues.W + 0.15 * (state.waits.E + state.waits.W);
-
-    if (state.activePhase === 0) {
-      if (nsPressure === 0 && ewPressure > 0) return 1;
-      if (ewPressure > nsPressure * 1.25 && state.phaseElapsed >= this.minGreen + 2) return 1;
-    } else {
-      if (ewPressure === 0 && nsPressure > 0) return 1;
-      if (nsPressure > ewPressure * 1.25 && state.phaseElapsed >= this.minGreen + 2) return 1;
+    if (greenQueue <= 2 && waitingQueue >= greenQueue + 2) {
+      this.timeSinceLastSwitch = 0;
+      return 1;
     }
+
+    if (state.phaseElapsed >= this.minGreen + 6 && waitingQueue >= greenQueue * 1.5 + 3) {
+      this.timeSinceLastSwitch = 0;
+      return 1;
+    }
+
     return 0;
   }
 }
@@ -79,11 +108,11 @@ class QLearningController {
     this.initialEpsilon = options.initialEpsilon !== undefined ? options.initialEpsilon : 0.85;
     this.minEpsilon = options.minEpsilon !== undefined ? options.minEpsilon : 0.02;
     this.epsilon = 0;
-    this.switchPenalty = options.switchPenalty !== undefined ? options.switchPenalty : 1.8;
+    this.switchPenalty = options.switchPenalty !== undefined ? options.switchPenalty : 3.2;
     this.minGreen = 8;
     this.maxGreen = 45;
     this.neutralAction = 0;
-    this.storageKey = "ai_traffic_qtable_v3";
+    this.storageKey = "ai_traffic_qtable_v4";
 
     this.qTable = {};
     this.exploreRng = null;
@@ -140,16 +169,29 @@ class QLearningController {
     return 4;
   }
 
+  bucketWaitingSideTime(waitSec) {
+    if (waitSec < 6) return 0;
+    if (waitSec < 18) return 1;
+    if (waitSec < 36) return 2;
+    return 3;
+  }
+
   getStateKey(state) {
     const greenPairQueue =
       state.activePhase === 0 ? state.queues.N + state.queues.S : state.queues.E + state.queues.W;
     const waitingPairQueue =
       state.activePhase === 0 ? state.queues.E + state.queues.W : state.queues.N + state.queues.S;
+    const waitingPairWait =
+      state.activePhase === 0
+        ? (state.waits ? state.waits.E + state.waits.W : 0)
+        : (state.waits ? state.waits.N + state.waits.S : 0);
+
     const greenBucket = this.bucketQueue(greenPairQueue);
     const waitBucket = this.bucketQueue(waitingPairQueue);
     const advBucket = this.bucketDemandAdvantage(waitingPairQueue - greenPairQueue);
     const elapsedBucket = this.bucketElapsedGreen(state.phaseElapsed);
-    return `${greenBucket}_${waitBucket}_${advBucket}_${elapsedBucket}_${state.activePhase}`;
+    const waitTimeBucket = this.bucketWaitingSideTime(waitingPairWait);
+    return `${greenBucket}_${waitBucket}_${advBucket}_${elapsedBucket}_${waitTimeBucket}_${state.activePhase}`;
   }
 
   ensureState(key) {
@@ -162,8 +204,8 @@ class QLearningController {
     if (!this.isTraining) return;
     if (this.lastStateKey === null || this.lastAction === null) return;
     const totalQueue = state.queues.N + state.queues.S + state.queues.E + state.queues.W;
-    const totalWait = state.waits.N + state.waits.S + state.waits.E + state.waits.W;
-    const ratePenalty = totalQueue + 0.2 * totalWait;
+    const boundedWait = Math.min(120, state.waits.N + state.waits.S + state.waits.E + state.waits.W);
+    const ratePenalty = totalQueue + 0.15 * boundedWait;
     this.intervalPenaltySum += ratePenalty * dt;
     this.intervalDuration += dt;
   }
@@ -242,7 +284,7 @@ class QLearningController {
     this.qTable = JSON.parse(JSON.stringify(sourceAgent.qTable));
     this.seenTrainingStates = Object.assign({}, sourceAgent.seenTrainingStates);
     this.episodesTrained = sourceAgent.episodesTrained;
-    this.rewardHistory = sourceAgent.rewardHistory.slice(-400);
+    this.rewardHistory = sourceAgent.rewardHistory.slice(-600);
     this.alpha = sourceAgent.alpha;
     this.epsilon = 0;
     this.exploreRng = null;
@@ -303,9 +345,10 @@ class QLearningController {
 }
 
 class AITrainer {
-  constructor(liveAgent, simulationFactory) {
+  constructor(liveAgent, simulationFactory, presetProvider = null) {
     this.liveAgent = liveAgent;
     this.simulationFactory = simulationFactory;
+    this.presetProvider = presetProvider;
     this.running = false;
     this.cancelRequested = false;
   }
@@ -315,21 +358,37 @@ class AITrainer {
   }
 
   buildVariedRates(baseRates, episodeIndex, rng) {
-    const profiles = [
-      { N: 0.90, S: 0.85, E: 0.25, W: 0.25 },
-      { N: 0.25, S: 0.30, E: 0.90, W: 0.85 },
-      { N: 0.35, S: 0.35, E: 0.35, W: 0.35 },
-      { N: 1.05, S: 0.15, E: 0.65, W: 0.10 },
-      { N: 0.15, S: 0.95, E: 0.20, W: 0.80 },
-      { N: 0.55, S: 0.55, E: 0.55, W: 0.55 },
-      {
-        N: Number(Math.max(0.05, Math.min(1.2, baseRates.N * (0.65 + rng.next() * 0.7))).toFixed(2)),
-        S: Number(Math.max(0.05, Math.min(1.2, baseRates.S * (0.65 + rng.next() * 0.7))).toFixed(2)),
-        E: Number(Math.max(0.05, Math.min(1.2, baseRates.E * (0.65 + rng.next() * 0.7))).toFixed(2)),
-        W: Number(Math.max(0.05, Math.min(1.2, baseRates.W * (0.65 + rng.next() * 0.7))).toFixed(2))
+    const presetMap = this.presetProvider ? this.presetProvider() : null;
+    const trainingProfiles = [];
+
+    if (presetMap) {
+      for (const key of Object.keys(presetMap)) {
+        if (key !== "uneven") {
+          trainingProfiles.push(presetMap[key]);
+        }
       }
-    ];
-    return profiles[episodeIndex % profiles.length];
+    }
+
+    if (trainingProfiles.length === 0) {
+      trainingProfiles.push(
+        { N: 0.08, S: 0.08, E: 0.08, W: 0.08 },
+        { N: 0.16, S: 0.16, E: 0.16, W: 0.16 },
+        { N: 0.22, S: 0.22, E: 0.22, W: 0.22 },
+        { N: 0.30, S: 0.28, E: 0.08, W: 0.08 },
+        { N: 0.08, S: 0.08, E: 0.30, W: 0.28 }
+      );
+    }
+
+    if (episodeIndex % 3 === 2) {
+      return {
+        N: Number(Math.max(0.05, Math.min(0.85, baseRates.N * (0.65 + rng.next() * 0.7))).toFixed(2)),
+        S: Number(Math.max(0.05, Math.min(0.85, baseRates.S * (0.65 + rng.next() * 0.7))).toFixed(2)),
+        E: Number(Math.max(0.05, Math.min(0.85, baseRates.E * (0.65 + rng.next() * 0.7))).toFixed(2)),
+        W: Number(Math.max(0.05, Math.min(0.85, baseRates.W * (0.65 + rng.next() * 0.7))).toFixed(2))
+      };
+    }
+
+    return trainingProfiles[episodeIndex % trainingProfiles.length];
   }
 
   train(totalEpisodes, baseArrivalRates, onProgress, onComplete, onCancel) {
@@ -341,7 +400,7 @@ class AITrainer {
     candidateAgent.qTable = JSON.parse(JSON.stringify(this.liveAgent.qTable));
     candidateAgent.seenTrainingStates = Object.assign({}, this.liveAgent.seenTrainingStates);
     candidateAgent.episodesTrained = this.liveAgent.episodesTrained;
-    candidateAgent.rewardHistory = this.liveAgent.rewardHistory.slice(-400);
+    candidateAgent.rewardHistory = this.liveAgent.rewardHistory.slice(-600);
     candidateAgent.isTraining = true;
 
     let currentEp = 0;
@@ -387,8 +446,8 @@ class AITrainer {
           if (s > 0 && s % 20 === 0) {
             const st = sim.getControllerState();
             const q = st.queues.N + st.queues.S + st.queues.E + st.queues.W;
-            const w = st.waits.N + st.waits.S + st.waits.E + st.waits.W;
-            rewardSamplesSum += -(q * 0.22 + w * 0.044);
+            const w = Math.min(120, st.waits.N + st.waits.S + st.waits.E + st.waits.W);
+            rewardSamplesSum += -(q * 0.22 + w * 0.033);
             rewardSamplesCount++;
           }
         }
@@ -399,7 +458,7 @@ class AITrainer {
           episode: candidateAgent.episodesTrained,
           reward: Number(avgReward.toFixed(2))
         });
-        if (candidateAgent.rewardHistory.length > 400) {
+        if (candidateAgent.rewardHistory.length > 600) {
           candidateAgent.rewardHistory.shift();
         }
       }

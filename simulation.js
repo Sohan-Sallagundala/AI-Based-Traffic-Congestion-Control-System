@@ -37,7 +37,7 @@ class TrafficSimulation {
     this.roadHalfWidth = 68;
     this.stopLineDist = 76;
 
-    this.arrivalRates = { N: 0.35, S: 0.35, E: 0.35, W: 0.35 };
+    this.arrivalRates = { N: 0.20, S: 0.20, E: 0.20, W: 0.20 };
     this.controller = null;
 
     this.yellowDuration = 2.5;
@@ -71,6 +71,8 @@ class TrafficSimulation {
   reset() {
     this.vehicles = { N: [], S: [], E: [], W: [] };
     this.pendingQueue = { N: [], S: [], E: [], W: [] };
+    this.arrivalLog = [];
+    this.placementLog = [];
     this.arrivalTrace = [];
     this.nextVehicleId = 1;
     this.simTime = 0;
@@ -96,7 +98,7 @@ class TrafficSimulation {
     }
   }
 
-  pickVehicleType() {
+  pickVehicleTypeFromRng() {
     const r = this.randArrival();
     if (r < 0.38) return "bike";
     if (r < 0.62) return "auto";
@@ -128,36 +130,51 @@ class TrafficSimulation {
     return v;
   }
 
-  spawnVehicle(dir, forcedType = null) {
-    const type = forcedType || this.pickVehicleType();
-    const laneOptions = type === "bike" ? [18, 44] : [22, 46];
-    const laneOffset = laneOptions[this.randArrival() < 0.5 ? 0 : 1];
+  recordArrivalEvent(dir, type, preferredLane) {
+    const tStr = this.simTime.toFixed(2);
+    this.arrivalLog.push({
+      time: Number(tStr),
+      road: dir,
+      vehicleType: type,
+      preferredLane
+    });
+    this.arrivalTrace.push(`${tStr}:${dir}:${type}:${preferredLane}`);
+  }
 
-    if (this.canPlaceAtEntry(dir, type, laneOffset)) {
-      const id = this.nextVehicleId++;
-      this.createAndInsertVehicle(dir, type, laneOffset, 0, id);
-      this.arrivalTrace.push(`${this.simTime.toFixed(2)}:${dir}:${type}:${laneOffset}`);
-      return true;
-    }
-
-    const altLane = laneOptions[laneOffset === laneOptions[0] ? 1 : 0];
-    if (this.canPlaceAtEntry(dir, type, altLane)) {
-      const id = this.nextVehicleId++;
-      this.createAndInsertVehicle(dir, type, altLane, 0, id);
-      this.arrivalTrace.push(`${this.simTime.toFixed(2)}:${dir}:${type}:${altLane}`);
-      return true;
-    }
-
+  placeVehicleWithoutRng(dir, type, preferredLane) {
     const id = this.nextVehicleId++;
+    const laneOptions = type === "bike" ? [18, 44] : [22, 46];
+
+    if (this.canPlaceAtEntry(dir, type, preferredLane)) {
+      this.createAndInsertVehicle(dir, type, preferredLane, 0, id);
+      this.placementLog.push(`${this.simTime.toFixed(2)}:${id}:${dir}:${type}:${preferredLane}`);
+      return true;
+    }
+
+    const altLane = laneOptions[preferredLane === laneOptions[0] ? 1 : 0];
+    if (this.canPlaceAtEntry(dir, type, altLane)) {
+      this.createAndInsertVehicle(dir, type, altLane, 0, id);
+      this.placementLog.push(`${this.simTime.toFixed(2)}:${id}:${dir}:${type}:${altLane}`);
+      return true;
+    }
+
     this.pendingQueue[dir].push({
       id,
       direction: dir,
       type,
-      preferredLane: laneOffset,
+      preferredLane,
       waitTime: 0
     });
-    this.arrivalTrace.push(`${this.simTime.toFixed(2)}:${dir}:${type}:P`);
+    this.placementLog.push(`${this.simTime.toFixed(2)}:${id}:${dir}:${type}:P`);
     return false;
+  }
+
+  spawnVehicle(dir, forcedType = null) {
+    const type = forcedType || this.pickVehicleTypeFromRng();
+    const laneOptions = type === "bike" ? [18, 44] : [22, 46];
+    const preferredLane = laneOptions[this.randArrival() < 0.5 ? 0 : 1];
+    this.recordArrivalEvent(dir, type, preferredLane);
+    return this.placeVehicleWithoutRng(dir, type, preferredLane);
   }
 
   releasePendingVehicles(dt) {
@@ -179,6 +196,7 @@ class TrafficSimulation {
 
         if (chosenLane !== null) {
           this.createAndInsertVehicle(dir, item.type, chosenLane, item.waitTime, item.id);
+          this.placementLog.push(`${this.simTime.toFixed(2)}:${item.id}:${dir}:${item.type}:R:${chosenLane}`);
         } else {
           remaining.push(item);
         }
@@ -429,8 +447,14 @@ class TrafficSimulation {
     for (const d of dirs) {
       const rate = this.arrivalRates[d];
       const prob = 1 - Math.exp(-rate * dt);
-      if (this.randArrival() < prob) {
-        this.spawnVehicle(d);
+      const uArr = this.randArrival();
+      const type = this.pickVehicleTypeFromRng();
+      const laneOptions = type === "bike" ? [18, 44] : [22, 46];
+      const preferredLane = laneOptions[this.randArrival() < 0.5 ? 0 : 1];
+
+      if (uArr < prob) {
+        this.recordArrivalEvent(d, type, preferredLane);
+        this.placeVehicleWithoutRng(d, type, preferredLane);
       }
     }
 
@@ -441,6 +465,35 @@ class TrafficSimulation {
       const q = this.getQueueLengths();
       this.queueSamples.push((q.N + q.S + q.E + q.W) / 4);
     }
+  }
+
+  getArrivalSignature() {
+    return this.arrivalTrace.join("|");
+  }
+
+  measureSaturationThroughput(greenDuration = 20, warmupSec = 60, measureSec = 240, seed = 4242) {
+    const dt = 0.05;
+    const rng = typeof SeededRandom === "function" ? new SeededRandom(seed) : null;
+    const satSim = new TrafficSimulation(null, rng);
+    satSim.setArrivalRates({ N: 2.0, S: 2.0, E: 2.0, W: 2.0 });
+    if (typeof FixedTimeController === "function") {
+      satSim.setController(new FixedTimeController(greenDuration));
+    }
+
+    const warmupSteps = Math.floor(warmupSec / dt);
+    for (let i = 0; i < warmupSteps; i++) {
+      satSim.step(dt);
+    }
+
+    satSim.vehiclesPassed = 0;
+    const startTime = satSim.simTime;
+    const measureSteps = Math.floor(measureSec / dt);
+    for (let i = 0; i < measureSteps; i++) {
+      satSim.step(dt);
+    }
+
+    const elapsedMinutes = Math.max(1 / 60, (satSim.simTime - startTime) / 60);
+    return Number((satSim.vehiclesPassed / elapsedMinutes).toFixed(2));
   }
 
   getQueueCount(dir) {
@@ -558,7 +611,7 @@ class TrafficSimulation {
       phaseLabel,
       countdownText,
       progressRatio,
-      arrivalSignature: this.arrivalTrace.join("|")
+      arrivalSignature: this.getArrivalSignature()
     };
   }
 

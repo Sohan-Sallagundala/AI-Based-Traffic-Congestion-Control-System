@@ -48,7 +48,7 @@
         <div class="sim-badge">Browser-Based Simulation Only &bull; Not Connected to Live Cameras or Physical Signals</div>
         <h1>AI-Based Traffic Congestion Control System</h1>
         <p class="hero-subtitle">
-          Evaluating tabular Q-learning against Adaptive and Fixed-Time signal controllers at a four-way Indian left-hand traffic intersection with mixed vehicles, pending entry queues, safe yellow/all-red transitions, and emergency ambulance preemption.
+          Evaluating tabular Q-learning against Actuated Adaptive and Fixed-Time signal controllers at a four-way Indian left-hand traffic intersection with mixed vehicles, pending entry queues, 2.5s yellow + 1.5s all-red clearance intervals, and emergency ambulance preemption.
         </p>
         <div class="hero-actions">
           <a href="#simulation" class="btn btn-primary">Launch Live Simulation</a>
@@ -73,11 +73,11 @@
           </article>
           <article class="card info-card">
             <h3>Mixed Indian Fleet &amp; LHT</h3>
-            <p>Left-hand traffic with two-wheelers, auto-rickshaws, cars, and buses creates varied acceleration and queue discharge rates, requiring queue and pending-entry tracking.</p>
+            <p>Left-hand traffic with two-wheelers, auto-rickshaws, cars, and buses creates varied acceleration and queue discharge rates, requiring active queue and pending-entry tracking.</p>
           </article>
           <article class="card info-card">
             <h3>Safe Phase Transitions &amp; Preemption</h3>
-            <p>Switching phases requires yellow and all-red clearance intervals plus intersection clearance verification before cross-traffic moves, even when prioritizing ambulances.</p>
+            <p>Switching phases requires 2.5s yellow and 1.5s all-red clearance intervals plus intersection clearance verification before cross-traffic moves, even when prioritizing ambulances.</p>
           </article>
         </div>
       </div>
@@ -147,14 +147,14 @@
                 <div class="episode-row">
                   <label for="trainEpisodesSelect">Training Episodes:</label>
                   <select id="trainEpisodesSelect" class="form-select compact-select">
-                    <option value="60">60 Episodes</option>
                     <option value="120">120 Episodes</option>
                     <option value="240" selected>240 Episodes</option>
-                    <option value="360">360 Episodes</option>
+                    <option value="480">480 Episodes</option>
+                    <option value="600">600 Episodes</option>
                   </select>
                 </div>
                 <div class="btn-row">
-                  <button id="btnTrainAI" type="button" class="btn btn-primary" title="Train isolated Q-learning agent">Train AI</button>
+                  <button id="btnTrainAI" type="button" class="btn btn-primary" title="Train isolated Q-learning agent across presets and random rate vectors">Train AI</button>
                   <button id="btnCancelTrain" type="button" class="btn btn-outline" disabled title="Cancel active training">Cancel Train</button>
                   <button id="btnResetQ" type="button" class="btn btn-outline" title="Clear saved Q-table">Reset Q-Table</button>
                 </div>
@@ -168,28 +168,31 @@
             <div class="card control-group">
               <h3>3. Traffic Demand &amp; Presets</h3>
               <div class="preset-grid" role="group" aria-label="Traffic presets">
-                <button type="button" class="btn btn-sm preset-btn active" data-preset="normal" title="Balanced 0.35 veh/s on all roads">Normal</button>
-                <button type="button" class="btn btn-sm preset-btn" data-preset="morning" title="Heavy North/South morning commute">Morning Peak</button>
-                <button type="button" class="btn btn-sm preset-btn" data-preset="evening" title="Heavy East/West evening commute">Evening Peak</button>
-                <button type="button" class="btn btn-sm preset-btn" data-preset="uneven" title="Asymmetric high North &amp; East load">Uneven Load</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="light" title="Light demand (~35% of measured saturation capacity)">Light</button>
+                <button type="button" class="btn btn-sm preset-btn active" data-preset="normal" title="Balanced demand (~70% of measured saturation capacity)">Normal</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="heavy" title="High balanced demand (~90% of measured saturation capacity)">Heavy</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="morning" title="North/South heavy morning commute within capacity">Morning Peak</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="evening" title="East/West heavy evening commute within capacity">Evening Peak</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="uneven" title="Asymmetric road arrival rates across N, S, E, W">Uneven Load</button>
               </div>
+              <div id="capacityInfoText" class="status-text">Measuring saturation throughput...</div>
 
               <div class="sliders">
                 <div class="slider-item">
-                  <label for="rateNorth">North Arrival Rate: <strong id="valNorth">0.35</strong> veh/s</label>
-                  <input type="range" id="rateNorth" min="0.05" max="1.20" step="0.05" value="0.35">
+                  <label for="rateNorth">North Arrival Rate: <strong id="valNorth">0.20</strong> veh/s</label>
+                  <input type="range" id="rateNorth" min="0.05" max="0.90" step="0.05" value="0.20">
                 </div>
                 <div class="slider-item">
-                  <label for="rateSouth">South Arrival Rate: <strong id="valSouth">0.35</strong> veh/s</label>
-                  <input type="range" id="rateSouth" min="0.05" max="1.20" step="0.05" value="0.35">
+                  <label for="rateSouth">South Arrival Rate: <strong id="valSouth">0.20</strong> veh/s</label>
+                  <input type="range" id="rateSouth" min="0.05" max="0.90" step="0.05" value="0.20">
                 </div>
                 <div class="slider-item">
-                  <label for="rateEast">East Arrival Rate: <strong id="valEast">0.35</strong> veh/s</label>
-                  <input type="range" id="rateEast" min="0.05" max="1.20" step="0.05" value="0.35">
+                  <label for="rateEast">East Arrival Rate: <strong id="valEast">0.20</strong> veh/s</label>
+                  <input type="range" id="rateEast" min="0.05" max="0.90" step="0.05" value="0.20">
                 </div>
                 <div class="slider-item">
-                  <label for="rateWest">West Arrival Rate: <strong id="valWest">0.35</strong> veh/s</label>
-                  <input type="range" id="rateWest" min="0.05" max="1.20" step="0.05" value="0.35">
+                  <label for="rateWest">West Arrival Rate: <strong id="valWest">0.20</strong> veh/s</label>
+                  <input type="range" id="rateWest" min="0.05" max="0.90" step="0.05" value="0.20">
                 </div>
               </div>
             </div>
@@ -273,11 +276,11 @@
         <div class="card benchmark-card">
           <div class="benchmark-header">
             <div>
-              <h3>Multi-Seed Head-to-Head Benchmark (24 Unseen Seeds, 60s Warm-Up)</h3>
-              <p>Runs Fixed-Time (15s, 20s, 30s), Adaptive, and AI (Q-Learning) across 24 unseen seeds after a 60s warm-up and 240s measurement window using identical arrival streams.</p>
+              <h3>Multi-Preset, Multi-Seed Head-to-Head Benchmark (24 Unseen Seeds per Preset)</h3>
+              <p>Evaluates Fixed-Time (15s, 20s, 30s), Adaptive, and AI (Q-Learning) across every preset using 24 unseen seeds per preset after a 60s warm-up and 240s measurement window with identical arrival logs.</p>
             </div>
             <div class="btn-row benchmark-actions">
-              <button id="btnCompare" type="button" class="btn btn-primary">Compare Controllers</button>
+              <button id="btnCompare" type="button" class="btn btn-primary">Compare All Presets</button>
               <button id="btnCancelBenchmark" type="button" class="btn btn-outline" disabled>Cancel Benchmark</button>
               <button id="btnExportCsv" type="button" class="btn btn-secondary">Export CSV</button>
               <button id="btnCopySummary" type="button" class="btn btn-secondary">Copy Summary</button>
@@ -287,24 +290,27 @@
           <div class="progress-container" aria-label="Benchmark progress">
             <div id="benchmarkProgressBar" class="progress-bar"></div>
           </div>
-          <div id="compareStatus" class="status-text">Click "Compare Controllers" to run multi-seed unseen evaluation.</div>
+          <div id="compareStatus" class="status-text">Click "Compare All Presets" to run multi-preset, multi-seed evaluation.</div>
           <div id="fairnessCheckStatus" class="status-text">Arrival Fairness Check: Pending benchmark run.</div>
+          <div id="presetSummaryStrip" class="preset-summary-grid"></div>
 
           <div class="benchmark-results">
             <div class="table-responsive">
               <table class="data-table" id="benchmarkTable">
                 <thead>
                   <tr>
-                    <th>Controller</th>
+                    <th>Preset &amp; Controller</th>
                     <th>Avg Wait (s) Mean &plusmn; SD</th>
-                    <th>Wait % vs Fixed-20s</th>
-                    <th>Throughput (veh/min) Mean &plusmn; SD</th>
-                    <th>Queue (veh) Mean &plusmn; SD</th>
+                    <th>vs Best Fixed</th>
+                    <th>AI Paired 95% CI (s)</th>
+                    <th>AI W / L / T</th>
+                    <th>Throughput (veh/min)</th>
+                    <th>Queue (veh)</th>
                   </tr>
                 </thead>
                 <tbody id="benchmarkTableBody">
                   <tr>
-                    <td colspan="5" class="text-center">No benchmark results yet. Click "Compare Controllers".</td>
+                    <td colspan="7" class="text-center">No benchmark results yet. Click "Compare All Presets".</td>
                   </tr>
                 </tbody>
               </table>
@@ -322,26 +328,25 @@
       <div class="container">
         <div class="section-header">
           <div>
-            <span class="eyebrow">Reinforcement Learning Architecture</span>
-            <h2>How the Q-Learning Controller Works</h2>
+            <span class="eyebrow">Control &amp; RL Architecture</span>
+            <h2>How Adaptive &amp; Q-Learning Controllers Work</h2>
           </div>
         </div>
         <div class="grid-2">
           <div class="card">
-            <h3>1. State Space &amp; Parameter Decay</h3>
+            <h3>1. Actuated Adaptive &amp; Q-Learning State</h3>
             <ul class="clean-list">
-              <li><strong>Green vs. Waiting Pair Queues:</strong> At decision points (every 1.0s once <code>phaseElapsed &gt;= 8s</code>), the state evaluates the queue on the currently green direction pair (<code>N+S</code> on phase 0, <code>E+W</code> on phase 1) and the queue on the waiting direction pair.</li>
-              <li><strong>Queue &amp; Advantage Buckets:</strong> Queue counts (including pending entry vehicles) map to six buckets: <code>0</code>, <code>1-2</code>, <code>3-5</code>, <code>6-9</code>, <code>10-15</code>, and <code>16+</code>. A waiting-minus-green demand advantage bucket (<code>&lt;-3</code>, <code>-3..-1</code>, <code>0..1</code>, <code>2..5</code>, <code>6+</code>) captures relative pressure.</li>
-              <li><strong>Elapsed Green Buckets &amp; Phase:</strong> Elapsed green time maps to five buckets: <code>&lt;8s</code>, <code>8-15s</code>, <code>16-25s</code>, <code>26-35s</code>, and <code>36s+</code>, combined with <code>activePhase</code> (<code>0</code> or <code>1</code>).</li>
+              <li><strong>Actuated Adaptive Controller:</strong> Holds green for at least <code>minGreen = 8s</code> and at most <code>maxGreen = 42s</code>, enforces a minimum gap between switches (<code>minSwitchInterval = 6s</code>), extends green while the active direction pair has demand, and switches only when the active queue is small and the waiting side's queue is clearly larger.</li>
+              <li><strong>Q-Learning State Buckets:</strong> Encodes active green-pair queue bucket, waiting-pair queue bucket, demand advantage bucket (<code>waiting - green</code>), elapsed green bucket, waiting-side wait-time bucket, and <code>activePhase</code> (<code>0</code> or <code>1</code>).</li>
               <li><strong>Linear Decay Across Episodes:</strong> Learning rate (<code>alpha</code>: <code>0.28 &rarr; 0.03</code>) and exploration rate (<code>epsilon</code>: <code>0.85 &rarr; 0.02</code>) decay smoothly across the selected episode count.</li>
             </ul>
           </div>
           <div class="card">
-            <h3>2. Interval Reward, Unseen States &amp; Isolation</h3>
+            <h3>2. Interval Reward, Unseen States &amp; Training Mix</h3>
             <ul class="clean-list">
-              <li><strong>Interval Reward with Switch Cost:</strong> Penalties accumulate continuously across the full elapsed interval between decisions (including green, 2.5s yellow, and 1.5s all-red), adding a switch penalty (<code>1.8</code>) when action <code>1</code> (<code>SWITCH</code>) is taken, discounted by <code>0.96^elapsed</code> and clamped to <code>[-40, 0]</code>.</li>
-              <li><strong>Honest Unseen State Action:</strong> There is no hand-written tie-break rule. For unseen states or tied Q-values, the controller returns neutral action <code>0</code> (<code>KEEP</code>), while forcing action <code>1</code> (<code>SWITCH</code>) at <code>maxGreen = 45s</code>. Visited state count and unseen encounter percentage are tracked and displayed.</li>
-              <li><strong>Isolated Training &amp; Separate RNGs:</strong> Training runs in batches on a separate <code>candidateAgent</code> across varied demand profiles and training seeds using a dedicated exploration RNG, then copies the Q-table to <code>liveAgent</code> upon completion. Live and benchmark runs never modify the Q-table.</li>
+              <li><strong>Interval Reward Tuned to 4.0s Clearance:</strong> Accumulates queue and waiting penalties across full inter-decision intervals (including 2.5s yellow and 1.5s all-red) and applies a switch penalty (<code>3.2</code>) when switching, discounted by <code>0.96^elapsed</code> and clamped to <code>[-40, 0]</code>.</li>
+              <li><strong>Neutral Action on Unseen States:</strong> Returns neutral action <code>0</code> (<code>KEEP</code>) on unseen states or tied Q-values, and forces action <code>1</code> (<code>SWITCH</code>) at <code>maxGreen = 45s</code> without result hardcoding.</li>
+              <li><strong>Multi-Profile Training &amp; Held-Out Testing:</strong> Trains an isolated <code>candidateAgent</code> across a mix of presets and random rate vectors while holding out a dedicated stress demand profile for evaluation, then copies weights to <code>liveAgent</code>.</li>
             </ul>
           </div>
         </div>
@@ -358,11 +363,11 @@
         </div>
         <div class="grid-2">
           <div class="card">
-            <h3>Current Simulation Limitations</h3>
+            <h3>Current Simulation Limitations &amp; Findings</h3>
             <ul class="clean-list">
               <li><strong>Simulation Only:</strong> Runs strictly in the browser using a 2D physics model; not connected to real cameras, inductive loops, or physical traffic signals.</li>
               <li><strong>Single Isolated Intersection:</strong> Models one four-way LHT intersection with straight-through movement and no upstream/downstream coordination or turning lanes.</li>
-              <li><strong>Tabular Discretization &amp; Switching Overhead:</strong> Coarse bucket boundaries and the 4.0s total yellow + all-red clearance cost mean frequent switching under heavy unidirectional demand can incur higher delay than well-tuned fixed or pressure-responsive greens.</li>
+              <li><strong>Honest Controller Trade-Offs:</strong> Tabular state discretization, exploration noise, and the 4.0s total yellow + all-red clearance cost mean AI or adaptive controllers may still lose to a well-matched fixed cycle on specific asymmetric or peak arrival patterns.</li>
             </ul>
           </div>
           <div class="card">
@@ -398,7 +403,7 @@
           <article class="card req-card">
             <div class="req-id">ITSC-15</div>
             <h3>Seeded Spawning &amp; Pending Queue</h3>
-            <p>Generates mixed vehicles per road via seeded arrivals and buffers blocked entries in a pending queue with wait tracking.</p>
+            <p>Draws arrivals deterministically from a dedicated arrival RNG, logs arrivals separately from placement, and buffers blocked entries in a pending queue.</p>
             <a href="#simulation" class="req-link">Jump to demo &rarr;</a>
           </article>
 
@@ -412,28 +417,28 @@
           <article class="card req-card">
             <div class="req-id">ITSC-17</div>
             <h3>Browser-Based Control Interface</h3>
-            <p>Provides sticky navigation, theme toggle, presets, sliders, ambulance dispatch, keyboard shortcuts, and Chart.js fallback.</p>
+            <p>Provides sticky navigation, theme toggle, capacity-calibrated presets, sliders, ambulance dispatch, non-blocking top toasts, and Chart.js fallback.</p>
             <a href="#home" class="req-link">Jump to demo &rarr;</a>
           </article>
 
           <article class="card req-card">
             <div class="req-id">ITSC-18</div>
             <h3>Q-Learning State Space</h3>
-            <p>Encodes green-pair queue bucket, waiting-pair queue bucket, demand difference bucket, elapsed-green bucket, and active phase.</p>
+            <p>Encodes green-pair queue, waiting-pair queue, demand advantage, elapsed green time, waiting-side wait time, and active phase.</p>
             <a href="#how-it-works" class="req-link">Jump to demo &rarr;</a>
           </article>
 
           <article class="card req-card">
             <div class="req-id">ITSC-19</div>
             <h3>Interval-Accumulated Reward</h3>
-            <p>Accumulates queue and wait penalties plus switch cost across full inter-decision intervals and discounts by elapsed time.</p>
+            <p>Accumulates queue and wait penalties plus clearance-tuned switch cost across full inter-decision intervals and discounts by elapsed time.</p>
             <a href="#how-it-works" class="req-link">Jump to demo &rarr;</a>
           </article>
 
           <article class="card req-card">
             <div class="req-id">ITSC-20</div>
             <h3>Isolated Tabular Q-Learning</h3>
-            <p>Trains a separate candidate agent with decaying alpha and epsilon across varied demand and seeds, then copies to live AI.</p>
+            <p>Trains a separate candidate agent with decaying alpha and epsilon across mixed demand profiles and seeds, holding out test demand, then copies to live AI.</p>
             <a href="#simulation" class="req-link">Jump to demo &rarr;</a>
           </article>
 
@@ -447,21 +452,21 @@
           <article class="card req-card">
             <div class="req-id">ITSC-22</div>
             <h3>Adaptive Controller</h3>
-            <p>Adjusts phase switching dynamically using queue lengths, waiting times, and minimum/maximum green bounds.</p>
+            <p>Extends green while active demand persists up to maxGreen, enforces a minimum switch cooldown, and switches when active demand is small and waiting demand is larger.</p>
             <a href="#dashboard" class="req-link">Jump to demo &rarr;</a>
           </article>
 
           <article class="card req-card">
             <div class="req-id">ITSC-26</div>
-            <h3>Vehicle Throughput Telemetry</h3>
-            <p>Tracks vehicles passed and throughput in vehicles per minute both in real time and across benchmark trials.</p>
+            <h3>Vehicle Throughput &amp; Capacity Telemetry</h3>
+            <p>Measures saturation throughput in code, reports arrival demand against capacity, and tracks vehicles passed and throughput in veh/min.</p>
             <a href="#dashboard" class="req-link">Jump to demo &rarr;</a>
           </article>
 
           <article class="card req-card">
             <div class="req-id">ITSC-27</div>
-            <h3>Multi-Seed Statistical Benchmark</h3>
-            <p>Compares controllers across 24 unseen seeds after a 60s warm-up with mean, standard deviation, CSV export, and summary copy.</p>
+            <h3>Multi-Preset Seeded Benchmark</h3>
+            <p>Compares controllers across all presets with 24 unseen seeds each, showing mean/SD, vs best fixed, paired 95% CI, wins/losses, CSV export, and summary copy.</p>
             <a href="#dashboard" class="req-link">Jump to demo &rarr;</a>
           </article>
         </div>

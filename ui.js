@@ -75,21 +75,116 @@ document.addEventListener("DOMContentLoaded", () => {
     container.appendChild(toast);
     setTimeout(() => {
       if (toast.parentNode) toast.parentNode.removeChild(toast);
-    }, 3200);
+    }, 3000);
+  }
+
+  function roundToStep(val, step = 0.05, minVal = 0.05, maxVal = 0.90) {
+    const snapped = Math.round(val / step) * step;
+    return Number(Math.max(minVal, Math.min(maxVal, snapped)).toFixed(2));
   }
 
   const heroCanvas = document.getElementById("heroMiniCanvas");
   const heroSim = heroCanvas ? new TrafficSimulation(heroCanvas, new SeededRandom(707)) : null;
   if (heroSim) {
-    heroSim.setController(new AdaptiveController(8, 30));
-    heroSim.setArrivalRates({ N: 0.45, S: 0.4, E: 0.4, W: 0.35 });
+    heroSim.setController(new AdaptiveController(8, 30, 6));
+    heroSim.setArrivalRates({ N: 0.16, S: 0.16, E: 0.16, W: 0.16 });
   }
 
   const canvas = document.getElementById("trafficCanvas");
   const sim = new TrafficSimulation(canvas);
 
+  const saturationThroughputPerMin = sim.measureSaturationThroughput(20, 60, 240, 4242);
+  const saturationPerSec = saturationThroughputPerMin / 60;
+
+  function buildCalibratedPresets(satCapPerSec) {
+    const lightPerRoad = roundToStep((satCapPerSec * 0.35) / 4);
+    const normalPerRoad = roundToStep((satCapPerSec * 0.70) / 4);
+    const heavyPerRoad = roundToStep((satCapPerSec * 0.90) / 4);
+
+    const morningTargetSec = satCapPerSec * 0.75;
+    const morningNS = roundToStep((morningTargetSec * 0.38) / 2);
+    const morningEW = roundToStep((morningTargetSec * 0.12) / 2);
+
+    const eveningTargetSec = satCapPerSec * 0.75;
+    const eveningNS = roundToStep((eveningTargetSec * 0.12) / 2);
+    const eveningEW = roundToStep((eveningTargetSec * 0.38) / 2);
+
+    const unevenTargetSec = satCapPerSec * 0.70;
+    const unevenN = roundToStep(unevenTargetSec * 0.45);
+    const unevenS = roundToStep(unevenTargetSec * 0.10);
+    const unevenE = roundToStep(unevenTargetSec * 0.35);
+    const unevenW = roundToStep(unevenTargetSec * 0.10);
+
+    return {
+      light: {
+        label: "Light",
+        desc: "~35% capacity",
+        rates: { N: lightPerRoad, S: lightPerRoad, E: lightPerRoad, W: lightPerRoad }
+      },
+      normal: {
+        label: "Normal",
+        desc: "~70% capacity",
+        rates: { N: normalPerRoad, S: normalPerRoad, E: normalPerRoad, W: normalPerRoad }
+      },
+      heavy: {
+        label: "Heavy",
+        desc: "~90% capacity",
+        rates: { N: heavyPerRoad, S: heavyPerRoad, E: heavyPerRoad, W: heavyPerRoad }
+      },
+      morning: {
+        label: "Morning Peak",
+        desc: "N/S heavy (~75% cap)",
+        rates: { N: morningNS, S: morningNS, E: morningEW, W: morningEW }
+      },
+      evening: {
+        label: "Evening Peak",
+        desc: "E/W heavy (~75% cap)",
+        rates: { N: eveningNS, S: eveningNS, E: eveningEW, W: eveningEW }
+      },
+      uneven: {
+        label: "Uneven Load",
+        desc: "Asymmetric (~70% cap)",
+        rates: { N: unevenN, S: unevenS, E: unevenE, W: unevenW }
+      }
+    };
+  }
+
+  const PRESET_CONFIGS = buildCalibratedPresets(saturationPerSec);
+
+  function getPresetRatesMap() {
+    const map = {};
+    for (const k of Object.keys(PRESET_CONFIGS)) {
+      map[k] = PRESET_CONFIGS[k].rates;
+    }
+    return map;
+  }
+
+  function formatDemandVsCapacity(rates) {
+    const totalVehPerMin = Number(((rates.N + rates.S + rates.E + rates.W) * 60).toFixed(1));
+    const pctCap =
+      saturationThroughputPerMin > 0
+        ? Math.round((totalVehPerMin / saturationThroughputPerMin) * 100)
+        : 0;
+    return `${totalVehPerMin} / ${saturationThroughputPerMin.toFixed(1)} veh/min (${pctCap}% of measured saturation capacity)`;
+  }
+
+  function updatePresetTitlesAndCapacity() {
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      const key = btn.dataset.preset;
+      const cfg = PRESET_CONFIGS[key];
+      if (cfg) {
+        const r = cfg.rates;
+        btn.title = `${cfg.label} (${cfg.desc}): N=${r.N}, S=${r.S}, E=${r.E}, W=${r.W} veh/s [${formatDemandVsCapacity(r)}]`;
+      }
+    });
+    const capEl = document.getElementById("capacityInfoText");
+    if (capEl) {
+      capEl.textContent = `Measured Saturation Capacity: ${saturationThroughputPerMin.toFixed(1)} veh/min (Fixed-20s, 60s warm-up + 240s run).`;
+    }
+  }
+
   const fixedDefaultController = new FixedTimeController(20);
-  const adaptiveController = new AdaptiveController(8, 42);
+  const adaptiveController = new AdaptiveController(8, 42, 6);
   const aiController = new QLearningController();
 
   let activeController = fixedDefaultController;
@@ -97,19 +192,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let isRunning = false;
   let isBusy = false;
+  let rafId = null;
   let speedMultiplier = 1;
   let lastFrameTime = null;
   let accumulator = 0;
   let chartUpdateTimer = 0;
   let previousAvgWait = null;
-  let latestBenchmarkSummaries = [];
-
-  const PRESETS = {
-    normal: { N: 0.35, S: 0.35, E: 0.35, W: 0.35 },
-    morning: { N: 0.90, S: 0.85, E: 0.25, W: 0.25 },
-    evening: { N: 0.25, S: 0.30, E: 0.90, W: 0.85 },
-    uneven: { N: 1.05, S: 0.15, E: 0.65, W: 0.10 }
-  };
+  let latestBenchmarkReport = null;
 
   const chartsAvailable = typeof Chart !== "undefined";
   let liveWaitChart = null;
@@ -189,7 +278,7 @@ document.addEventListener("DOMContentLoaded", () => {
         labels: ["Fixed-15s", "Fixed-20s", "Fixed-30s", "Adaptive", "AI"],
         datasets: [
           {
-            label: "Mean Avg Wait (s)",
+            label: "Mean Avg Wait Across Presets (s)",
             data: [0, 0, 0, 0, 0],
             backgroundColor: ["#475569", "#38bdf8", "#818cf8", "#f59e0b", "#10b981"]
           }
@@ -319,22 +408,27 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function startSimulation() {
-    if (isBusy) return;
-    if (!isRunning) {
-      isRunning = true;
-      lastFrameTime = performance.now();
-      requestAnimationFrame(animationLoop);
-      showToast("Simulation started");
+  function stopAnimationLoop() {
+    isRunning = false;
+    lastFrameTime = null;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
     }
   }
 
+  function startSimulation() {
+    if (isBusy || isRunning || rafId !== null) return;
+    isRunning = true;
+    lastFrameTime = performance.now();
+    rafId = requestAnimationFrame(animationLoop);
+    showToast("Simulation started");
+  }
+
   function pauseSimulation() {
-    if (isRunning) {
-      isRunning = false;
-      lastFrameTime = null;
-      showToast("Simulation paused");
-    }
+    if (!isRunning && rafId === null) return;
+    stopAnimationLoop();
+    showToast("Simulation paused");
   }
 
   function resetSimulation() {
@@ -418,9 +512,10 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const presetKey = btn.dataset.preset;
-      if (PRESETS[presetKey]) {
-        syncSlidersToRates(PRESETS[presetKey]);
-        showToast(`Preset applied: ${btn.textContent}`);
+      const cfg = PRESET_CONFIGS[presetKey];
+      if (cfg) {
+        syncSlidersToRates(cfg.rates);
+        showToast(`Preset: ${cfg.label} (${formatDemandVsCapacity(cfg.rates)})`);
       }
     });
   });
@@ -435,7 +530,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  const trainer = new AITrainer(aiController, (rng) => new TrafficSimulation(null, rng));
+  updatePresetTitlesAndCapacity();
+  syncSlidersToRates(PRESET_CONFIGS.normal.rates);
+
+  const trainer = new AITrainer(
+    aiController,
+    (rng) => new TrafficSimulation(null, rng),
+    getPresetRatesMap
+  );
   const btnCancelTrain = document.getElementById("btnCancelTrain");
 
   document.getElementById("btnTrainAI").addEventListener("click", () => {
@@ -497,6 +599,34 @@ document.addEventListener("DOMContentLoaded", () => {
     return { mean, sd: Math.sqrt(variance) };
   }
 
+  function pairedDiffCi95(aiWaits, bestFixedWaits) {
+    const n = Math.min(aiWaits.length, bestFixedWaits.length);
+    if (n === 0) return { meanDiff: 0, low: 0, high: 0, wins: 0, losses: 0, ties: 0 };
+    const diffs = [];
+    let wins = 0;
+    let losses = 0;
+    let ties = 0;
+    for (let i = 0; i < n; i++) {
+      const d = aiWaits[i] - bestFixedWaits[i];
+      diffs.push(d);
+      if (d < -0.01) wins++;
+      else if (d > 0.01) losses++;
+      else ties++;
+    }
+    const meanDiff = diffs.reduce((a, b) => a + b, 0) / n;
+    const variance = diffs.reduce((a, b) => a + Math.pow(b - meanDiff, 2), 0) / n;
+    const se = Math.sqrt(variance / n);
+    const margin = 1.96 * se;
+    return {
+      meanDiff,
+      low: meanDiff - margin,
+      high: meanDiff + margin,
+      wins,
+      losses,
+      ties
+    };
+  }
+
   function runSingleBenchmarkTrial(makeController, seed, rates) {
     const arrivalRng = new SeededRandom(seed);
     const trialSim = new TrafficSimulation(null, arrivalRng);
@@ -538,37 +668,72 @@ document.addEventListener("DOMContentLoaded", () => {
     benchmarkCancelRequested = true;
   });
 
-  function renderBenchmarkTable(summaries, baseWait) {
-    const tbody = document.getElementById("benchmarkTableBody");
-    const minWait = Math.min(...summaries.map((s) => s.wait.mean));
-    const maxTp = Math.max(...summaries.map((s) => s.tp.mean));
-    const minQ = Math.min(...summaries.map((s) => s.q.mean));
+  function renderPresetSummaryCards(presetReports) {
+    const container = document.getElementById("presetSummaryStrip");
+    if (!container) return;
+    container.innerHTML = presetReports
+      .map((pr) => {
+        const ci = pr.aiPaired;
+        const ciText = `${ci.meanDiff >= 0 ? "+" : ""}${ci.meanDiff.toFixed(2)}s [${ci.low.toFixed(2)}, ${ci.high.toFixed(2)}]`;
+        return `
+          <div class="preset-summary-card">
+            <strong>${pr.presetLabel}</strong>
+            <div>Demand: ${formatDemandVsCapacity(pr.rates)}</div>
+            <div>Best Fixed Wait: ${pr.bestFixedWait.toFixed(2)}s | AI Wait: ${pr.aiWaitMean.toFixed(2)}s</div>
+            <div>AI vs Best Fixed 95% CI: ${ciText} | W/L/T: ${ci.wins}/${ci.losses}/${ci.ties}</div>
+          </div>
+        `;
+      })
+      .join("");
+  }
 
-    tbody.innerHTML = summaries
-      .map((s) => {
-        const pctDiff = baseWait > 0 ? ((s.wait.mean - baseWait) / baseWait) * 100 : 0;
+  function renderBenchmarkRows(presetReports) {
+    const tbody = document.getElementById("benchmarkTableBody");
+    const rowsHtml = [];
+
+    for (const pr of presetReports) {
+      const minWait = Math.min(...pr.controllers.map((c) => c.wait.mean));
+      const maxTp = Math.max(...pr.controllers.map((c) => c.tp.mean));
+      const minQ = Math.min(...pr.controllers.map((c) => c.q.mean));
+
+      for (const c of pr.controllers) {
+        const pctDiff = pr.bestFixedWait > 0 ? ((c.wait.mean - pr.bestFixedWait) / pr.bestFixedWait) * 100 : 0;
         const diffLabel =
           Math.abs(pctDiff) < 0.05
-            ? "0.0% baseline"
+            ? "0.0% vs best fixed"
             : pctDiff < 0
             ? `<span class="badge-good">↓ ${pctDiff.toFixed(1)}%</span>`
             : `<span class="badge-bad">↑ +${pctDiff.toFixed(1)}%</span>`;
 
-        const waitCls = Math.abs(s.wait.mean - minWait) < 1e-6 ? "best-cell" : "";
-        const tpCls = Math.abs(s.tp.mean - maxTp) < 1e-6 ? "best-cell" : "";
-        const qCls = Math.abs(s.q.mean - minQ) < 1e-6 ? "best-cell" : "";
+        const waitCls = Math.abs(c.wait.mean - minWait) < 1e-6 ? "best-cell" : "";
+        const tpCls = Math.abs(c.tp.mean - maxTp) < 1e-6 ? "best-cell" : "";
+        const qCls = Math.abs(c.q.mean - minQ) < 1e-6 ? "best-cell" : "";
 
-        return `
+        const ciCell =
+          c.key === "AI"
+            ? `${pr.aiPaired.meanDiff >= 0 ? "+" : ""}${pr.aiPaired.meanDiff.toFixed(2)} (${pr.aiPaired.low.toFixed(2)} to ${pr.aiPaired.high.toFixed(2)})`
+            : "—";
+
+        const wltCell =
+          c.key === "AI"
+            ? `${pr.aiPaired.wins}W / ${pr.aiPaired.losses}L / ${pr.aiPaired.ties}T`
+            : "—";
+
+        rowsHtml.push(`
           <tr>
-            <td><strong>${s.label}</strong></td>
-            <td class="${waitCls}">${s.wait.mean.toFixed(2)} &plusmn; ${s.wait.sd.toFixed(2)}</td>
+            <td><strong>${pr.presetLabel}</strong> &mdash; ${c.label}</td>
+            <td class="${waitCls}">${c.wait.mean.toFixed(2)} &plusmn; ${c.wait.sd.toFixed(2)}</td>
             <td>${diffLabel}</td>
-            <td class="${tpCls}">${s.tp.mean.toFixed(1)} &plusmn; ${s.tp.sd.toFixed(1)}</td>
-            <td class="${qCls}">${s.q.mean.toFixed(2)} &plusmn; ${s.q.sd.toFixed(2)}</td>
+            <td>${ciCell}</td>
+            <td>${wltCell}</td>
+            <td class="${tpCls}">${c.tp.mean.toFixed(1)} &plusmn; ${c.tp.sd.toFixed(1)}</td>
+            <td class="${qCls}">${c.q.mean.toFixed(2)} &plusmn; ${c.q.sd.toFixed(2)}</td>
           </tr>
-        `;
-      })
-      .join("");
+        `);
+      }
+    }
+
+    tbody.innerHTML = rowsHtml.join("");
   }
 
   document.getElementById("btnCompare").addEventListener("click", () => {
@@ -578,131 +743,230 @@ document.addEventListener("DOMContentLoaded", () => {
     btnCancelBenchmark.disabled = false;
     benchmarkCancelRequested = false;
 
-    const rates = getSliderRates();
-    const specs = [
-      { key: "Fixed-15s", label: "Fixed-Time (15s)", factory: () => new FixedTimeController(15) },
-      { key: "Fixed-20s", label: "Fixed-Time (20s)", factory: () => new FixedTimeController(20) },
-      { key: "Fixed-30s", label: "Fixed-Time (30s)", factory: () => new FixedTimeController(30) },
-      { key: "Adaptive", label: "Adaptive (8s–42s)", factory: () => new AdaptiveController(8, 42) },
-      { key: "AI", label: "AI (Q-Learning)", factory: () => aiController }
+    const presetKeys = Object.keys(PRESET_CONFIGS);
+    const ctrlSpecs = [
+      { key: "Fixed-15s", label: "Fixed-Time (15s)", isFixed: true, factory: () => new FixedTimeController(15) },
+      { key: "Fixed-20s", label: "Fixed-Time (20s)", isFixed: true, factory: () => new FixedTimeController(20) },
+      { key: "Fixed-30s", label: "Fixed-Time (30s)", isFixed: true, factory: () => new FixedTimeController(30) },
+      { key: "Adaptive", label: "Adaptive (8s–42s)", isFixed: false, factory: () => new AdaptiveController(8, 42, 6) },
+      { key: "AI", label: "AI (Q-Learning)", isFixed: false, factory: () => aiController }
     ];
 
-    const collected = {};
-    for (const sp of specs) {
-      collected[sp.key] = { waits: [], tps: [], qs: [], sigs: [] };
+    const seedsPerPreset = UNSEEN_BENCHMARK_SEEDS.length;
+    const totalTasks = presetKeys.length * seedsPerPreset;
+    let completedTasks = 0;
+    let presetIdx = 0;
+    let seedIdx = 0;
+
+    const rawByPreset = {};
+    for (const pk of presetKeys) {
+      rawByPreset[pk] = {};
+      for (const sp of ctrlSpecs) {
+        rawByPreset[pk][sp.key] = { waits: [], tps: [], qs: [], sigs: [] };
+      }
     }
 
-    const totalSeeds = UNSEEN_BENCHMARK_SEEDS.length;
-    let seedIdx = 0;
     const progressBar = document.getElementById("benchmarkProgressBar");
     const statusEl = document.getElementById("compareStatus");
     const fairnessEl = document.getElementById("fairnessCheckStatus");
     progressBar.style.width = "0%";
-
     aiController.resetEvaluationCounters();
 
     const stepBenchmarkBatch = () => {
       if (benchmarkCancelRequested) {
         btnCancelBenchmark.disabled = true;
         setControlsLocked(false);
-        statusEl.textContent = `Benchmark cancelled at seed ${seedIdx}/${totalSeeds}.`;
+        statusEl.textContent = `Benchmark cancelled at ${completedTasks}/${totalTasks} seed runs.`;
         showToast("Benchmark cancelled");
         return;
       }
 
-      const endIdx = Math.min(seedIdx + 2, totalSeeds);
-      for (; seedIdx < endIdx; seedIdx++) {
+      let runsInBatch = 0;
+      while (runsInBatch < 3 && presetIdx < presetKeys.length) {
+        const pk = presetKeys[presetIdx];
+        const rates = PRESET_CONFIGS[pk].rates;
         const seed = UNSEEN_BENCHMARK_SEEDS[seedIdx];
-        for (const sp of specs) {
+
+        for (const sp of ctrlSpecs) {
           const res = runSingleBenchmarkTrial(sp.factory, seed, rates);
-          collected[sp.key].waits.push(res.avgWait);
-          collected[sp.key].tps.push(res.throughput);
-          collected[sp.key].qs.push(res.avgQueue);
-          collected[sp.key].sigs.push(res.arrivalSignature);
+          rawByPreset[pk][sp.key].waits.push(res.avgWait);
+          rawByPreset[pk][sp.key].tps.push(res.throughput);
+          rawByPreset[pk][sp.key].qs.push(res.avgQueue);
+          rawByPreset[pk][sp.key].sigs.push(res.arrivalSignature);
+        }
+
+        completedTasks++;
+        runsInBatch++;
+        seedIdx++;
+        if (seedIdx >= seedsPerPreset) {
+          seedIdx = 0;
+          presetIdx++;
         }
       }
 
-      const pct = Math.round((seedIdx / totalSeeds) * 100);
+      const pct = Math.round((completedTasks / totalTasks) * 100);
       progressBar.style.width = `${pct}%`;
-      statusEl.textContent = `Evaluating unseen seeds: ${seedIdx}/${totalSeeds} (${pct}%)...`;
+      const activePresetLabel =
+        presetIdx < presetKeys.length ? PRESET_CONFIGS[presetKeys[presetIdx]].label : "Finalizing";
+      statusEl.textContent = `Evaluating all presets (${activePresetLabel}): ${completedTasks}/${totalTasks} seed runs (${pct}%)...`;
 
-      if (seedIdx < totalSeeds) {
+      if (completedTasks < totalTasks) {
         setTimeout(stepBenchmarkBatch, 5);
         return;
       }
 
-      let identicalSeedCount = 0;
-      for (let i = 0; i < totalSeeds; i++) {
-        const firstSig = collected[specs[0].key].sigs[i];
-        const allMatch =
-          Boolean(firstSig) &&
-          specs.every((sp) => collected[sp.key].sigs[i] === firstSig);
-        if (allMatch) identicalSeedCount++;
+      let totalIdenticalSeeds = 0;
+      const presetReports = [];
+
+      for (const pk of presetKeys) {
+        const cfg = PRESET_CONFIGS[pk];
+        let identicalInPreset = 0;
+        for (let i = 0; i < seedsPerPreset; i++) {
+          const firstSig = rawByPreset[pk][ctrlSpecs[0].key].sigs[i];
+          const allMatch =
+            Boolean(firstSig) &&
+            ctrlSpecs.every((sp) => rawByPreset[pk][sp.key].sigs[i] === firstSig);
+          if (allMatch) {
+            identicalInPreset++;
+            totalIdenticalSeeds++;
+          }
+        }
+
+        const ctrlSummaries = ctrlSpecs.map((sp) => ({
+          key: sp.key,
+          label: sp.label,
+          isFixed: sp.isFixed,
+          wait: meanAndSd(rawByPreset[pk][sp.key].waits),
+          tp: meanAndSd(rawByPreset[pk][sp.key].tps),
+          q: meanAndSd(rawByPreset[pk][sp.key].qs),
+          rawWaits: rawByPreset[pk][sp.key].waits
+        }));
+
+        const fixedSummaries = ctrlSummaries.filter((c) => c.isFixed);
+        let bestFixed = fixedSummaries[0];
+        for (const fs of fixedSummaries) {
+          if (fs.wait.mean < bestFixed.wait.mean) bestFixed = fs;
+        }
+
+        const aiSummary = ctrlSummaries.find((c) => c.key === "AI");
+        const bestFixedPerSeed = [];
+        for (let i = 0; i < seedsPerPreset; i++) {
+          let seedBest = fixedSummaries[0].rawWaits[i];
+          for (const fs of fixedSummaries) {
+            if (fs.rawWaits[i] < seedBest) seedBest = fs.rawWaits[i];
+          }
+          bestFixedPerSeed.push(seedBest);
+        }
+
+        const aiPaired = pairedDiffCi95(aiSummary.rawWaits, bestFixedPerSeed);
+
+        presetReports.push({
+          presetKey: pk,
+          presetLabel: cfg.label,
+          rates: cfg.rates,
+          identicalSeeds: identicalInPreset,
+          totalSeeds: seedsPerPreset,
+          controllers: ctrlSummaries,
+          bestFixedKey: bestFixed.key,
+          bestFixedWait: bestFixed.wait.mean,
+          aiWaitMean: aiSummary.wait.mean,
+          aiPaired
+        });
       }
 
-      const summaries = specs.map((sp) => ({
-        key: sp.key,
-        label: sp.label,
-        wait: meanAndSd(collected[sp.key].waits),
-        tp: meanAndSd(collected[sp.key].tps),
-        q: meanAndSd(collected[sp.key].qs)
-      }));
+      const overallByController = ctrlSpecs.map((sp) => {
+        const allWaits = [];
+        for (const pr of presetReports) {
+          const cs = pr.controllers.find((c) => c.key === sp.key);
+          allWaits.push(...cs.rawWaits);
+        }
+        return {
+          key: sp.key,
+          label: sp.label,
+          waitMean: meanAndSd(allWaits).mean
+        };
+      });
 
-      latestBenchmarkSummaries = summaries;
-      const fixed20 = summaries.find((s) => s.key === "Fixed-20s");
-      renderBenchmarkTable(summaries, fixed20 ? fixed20.wait.mean : 0);
+      latestBenchmarkReport = {
+        saturationThroughputPerMin,
+        presetReports,
+        overallByController
+      };
 
-      document.getElementById("compareChartStatus").textContent = `Mean waiting time across ${totalSeeds} unseen seeds (60s warm-up + 240s measurement).`;
+      renderPresetSummaryCards(presetReports);
+      renderBenchmarkRows(presetReports);
+
+      document.getElementById("compareChartStatus").textContent = `Mean waiting time across ${presetKeys.length} presets (${seedsPerPreset} unseen seeds each, 60s warm-up + 240s measurement).`;
       if (chartsAvailable && compareChart) {
-        compareChart.data.labels = summaries.map((s) => s.key);
-        compareChart.data.datasets[0].data = summaries.map((s) => Number(s.wait.mean.toFixed(2)));
+        compareChart.data.labels = overallByController.map((c) => c.key);
+        compareChart.data.datasets[0].data = overallByController.map((c) => Number(c.waitMean.toFixed(2)));
         compareChart.update();
       }
 
       updateTrainStatusText();
-      statusEl.textContent = `Completed across ${totalSeeds} unseen seeds (${WARMUP_SECONDS}s warm-up + ${BENCHMARK_DURATION}s measurement) at rates N=${rates.N}, S=${rates.S}, E=${rates.E}, W=${rates.W}.`;
-      fairnessEl.textContent = `Arrival Fairness Check: ${identicalSeedCount}/${totalSeeds} seeds produced identical arrival traces across all 5 controllers.`;
+      statusEl.textContent = `Completed all ${presetKeys.length} presets x ${seedsPerPreset} unseen seeds (${WARMUP_SECONDS}s warm-up + ${BENCHMARK_DURATION}s measurement). Saturation capacity: ${saturationThroughputPerMin.toFixed(1)} veh/min.`;
+      fairnessEl.textContent = `Arrival Fairness Check: ${totalIdenticalSeeds}/${totalTasks} preset-seed runs produced identical arrival logs across all 5 controllers.`;
 
       btnCancelBenchmark.disabled = true;
       setControlsLocked(false);
-      showToast("Benchmark complete");
+      showToast("All-preset benchmark complete");
     };
 
     setTimeout(stepBenchmarkBatch, 5);
   });
 
   document.getElementById("btnExportCsv").addEventListener("click", () => {
-    if (!latestBenchmarkSummaries.length) {
+    if (!latestBenchmarkReport || !latestBenchmarkReport.presetReports.length) {
       showToast("Run benchmark first to export CSV");
       return;
     }
-    const lines = ["Controller,AvgWaitMean_s,AvgWaitSD_s,ThroughputMean_vehPerMin,ThroughputSD_vehPerMin,QueueMean_veh,QueueSD_veh"];
-    for (const s of latestBenchmarkSummaries) {
-      lines.push(
-        `"${s.label}",${s.wait.mean.toFixed(3)},${s.wait.sd.toFixed(3)},${s.tp.mean.toFixed(2)},${s.tp.sd.toFixed(2)},${s.q.mean.toFixed(3)},${s.q.sd.toFixed(3)}`
-      );
+    const lines = [
+      "Preset,DemandVehPerMin,SaturationCapVehPerMin,CapacityPct,Controller,AvgWaitMean_s,AvgWaitSD_s,BestFixedWait_s,DiffVsBestFixed_s,Paired95CI_Low_s,Paired95CI_High_s,AI_Wins,AI_Losses,AI_Ties,ThroughputMean_vehPerMin,ThroughputSD_vehPerMin,QueueMean_veh,QueueSD_veh"
+    ];
+    for (const pr of latestBenchmarkReport.presetReports) {
+      const demandMin = Number(((pr.rates.N + pr.rates.S + pr.rates.E + pr.rates.W) * 60).toFixed(2));
+      const capPct =
+        latestBenchmarkReport.saturationThroughputPerMin > 0
+          ? Number(((demandMin / latestBenchmarkReport.saturationThroughputPerMin) * 100).toFixed(1))
+          : 0;
+      for (const c of pr.controllers) {
+        const isAi = c.key === "AI";
+        const diffVal = isAi ? pr.aiPaired.meanDiff.toFixed(3) : "";
+        const ciLow = isAi ? pr.aiPaired.low.toFixed(3) : "";
+        const ciHigh = isAi ? pr.aiPaired.high.toFixed(3) : "";
+        const wins = isAi ? pr.aiPaired.wins : "";
+        const losses = isAi ? pr.aiPaired.losses : "";
+        const ties = isAi ? pr.aiPaired.ties : "";
+        lines.push(
+          `"${pr.presetLabel}",${demandMin},${latestBenchmarkReport.saturationThroughputPerMin.toFixed(2)},${capPct},"${c.label}",${c.wait.mean.toFixed(3)},${c.wait.sd.toFixed(3)},${pr.bestFixedWait.toFixed(3)},${diffVal},${ciLow},${ciHigh},${wins},${losses},${ties},${c.tp.mean.toFixed(2)},${c.tp.sd.toFixed(2)},${c.q.mean.toFixed(3)},${c.q.sd.toFixed(3)}`
+        );
+      }
     }
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "traffic_controller_benchmark.csv";
+    a.download = "traffic_controller_all_presets_benchmark.csv";
     a.click();
     URL.revokeObjectURL(url);
     showToast("CSV exported");
   });
 
   document.getElementById("btnCopySummary").addEventListener("click", () => {
-    if (!latestBenchmarkSummaries.length) {
+    if (!latestBenchmarkReport || !latestBenchmarkReport.presetReports.length) {
       showToast("Run benchmark first to copy summary");
       return;
     }
-    const text = latestBenchmarkSummaries
-      .map(
-        (s) =>
-          `${s.label}: Wait ${s.wait.mean.toFixed(2)} ± ${s.wait.sd.toFixed(2)}s | Throughput ${s.tp.mean.toFixed(1)} ± ${s.tp.sd.toFixed(1)} veh/min | Queue ${s.q.mean.toFixed(2)} ± ${s.q.sd.toFixed(2)} veh`
-      )
-      .join("\n");
+    const sections = latestBenchmarkReport.presetReports.map((pr) => {
+      const header = `[${pr.presetLabel}] ${formatDemandVsCapacity(pr.rates)} | Best Fixed: ${pr.bestFixedWait.toFixed(2)}s | AI Paired 95% CI vs Best Fixed: ${pr.aiPaired.meanDiff >= 0 ? "+" : ""}${pr.aiPaired.meanDiff.toFixed(2)}s (${pr.aiPaired.low.toFixed(2)} to ${pr.aiPaired.high.toFixed(2)}) | W/L/T: ${pr.aiPaired.wins}/${pr.aiPaired.losses}/${pr.aiPaired.ties}`;
+      const ctrlLines = pr.controllers.map(
+        (c) =>
+          `  - ${c.label}: Wait ${c.wait.mean.toFixed(2)} ± ${c.wait.sd.toFixed(2)}s | Throughput ${c.tp.mean.toFixed(1)} ± ${c.tp.sd.toFixed(1)} veh/min | Queue ${c.q.mean.toFixed(2)} ± ${c.q.sd.toFixed(2)} veh`
+      );
+      return [header, ...ctrlLines].join("\n");
+    });
+
+    const text = sections.join("\n\n");
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(
         () => showToast("Summary copied to clipboard"),
@@ -728,7 +992,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   function animationLoop(timestamp) {
-    if (!isRunning) return;
+    if (!isRunning) {
+      rafId = null;
+      return;
+    }
     if (lastFrameTime === null) lastFrameTime = timestamp;
 
     const rawDelta = Math.min(0.1, Math.max(0, (timestamp - lastFrameTime) / 1000));
@@ -751,7 +1018,7 @@ document.addEventListener("DOMContentLoaded", () => {
       appendLiveChartPoint();
     }
 
-    requestAnimationFrame(animationLoop);
+    rafId = requestAnimationFrame(animationLoop);
   }
 
   let heroLastTime = null;
