@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI-Based Traffic Congestion Control System</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="navbar" role="banner">
+    <div class="nav-container">
+      <a href="#home" class="brand" aria-label="AI Traffic Control Home">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>AI Traffic Control</span>
+      </a>
+
+      <div class="nav-actions">
+        <button id="btnThemeToggle" type="button" class="btn btn-sm btn-outline" aria-label="Toggle light or dark theme" title="Toggle Light / Dark Theme">
+          Light Mode
+        </button>
+        <button id="btnHamburger" type="button" class="hamburger-btn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="navLinks">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+
+      <nav id="navLinks" class="nav-links" aria-label="Primary Navigation">
+        <a href="#home" class="nav-link active">Home</a>
+        <a href="#problem" class="nav-link">Problem</a>
+        <a href="#simulation" class="nav-link">Simulation</a>
+        <a href="#dashboard" class="nav-link">Dashboard</a>
+        <a href="#how-it-works" class="nav-link">How AI Works</a>
+        <a href="#limitations" class="nav-link">Limitations</a>
+        <a href="#requirements" class="nav-link">Requirements</a>
+      </nav>
+    </div>
+  </header>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <main>
+    <section id="home" class="hero-section">
+      <canvas id="heroMiniCanvas" class="hero-bg-canvas" width="960" height="540" aria-hidden="true"></canvas>
+      <div class="hero-scrim" aria-hidden="true"></div>
+      <div class="container hero-content">
+        <div class="sim-badge">Browser-Based Simulation Only &bull; Not Connected to Live Cameras or Physical Signals</div>
+        <h1>AI-Based Traffic Congestion Control System</h1>
+        <p class="hero-subtitle">
+          Evaluating tabular Q-learning against Adaptive and Fixed-Time signal controllers at a four-way Indian left-hand traffic intersection with mixed vehicles, pending entry queues, safe yellow/all-red transitions, and emergency ambulance preemption.
+        </p>
+        <div class="hero-actions">
+          <a href="#simulation" class="btn btn-primary">Launch Live Simulation</a>
+          <a href="#dashboard" class="btn btn-secondary">Open Telemetry &amp; Benchmark</a>
+          <a href="#requirements" class="btn btn-outline">Jira Requirements</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="problem" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="eyebrow">Traffic Engineering Context</span>
+            <h2>Why Fixed Signals Struggle at Mixed Intersections</h2>
+          </div>
+        </div>
+        <div class="grid-3">
+          <article class="card info-card">
+            <h3>Rigid Green Splits</h3>
+            <p>Fixed-time controllers assign static green durations regardless of real-time demand, leaving green time underused on quiet approaches while congested approaches accumulate queues.</p>
+          </article>
+          <article class="card info-card">
+            <h3>Mixed Indian Fleet &amp; LHT</h3>
+            <p>Left-hand traffic with two-wheelers, auto-rickshaws, cars, and buses creates varied acceleration and queue discharge rates, requiring queue and pending-entry tracking.</p>
+          </article>
+          <article class="card info-card">
+            <h3>Safe Phase Transitions &amp; Preemption</h3>
+            <p>Switching phases requires yellow and all-red clearance intervals plus intersection clearance verification before cross-traffic moves, even when prioritizing ambulances.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="simulation" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="eyebrow">Interactive Canvas Physics</span>
+            <h2>Live Four-Way Intersection (Left-Hand Traffic)</h2>
+            <p class="section-note">Simulation mode only. Shortcuts: <kbd>Space</kbd> Start/Pause, <kbd>R</kbd> Reset, <kbd>A</kbd> Ambulance.</p>
+          </div>
+          <div class="sim-badge">Simulation Mode &bull; No Live Sensors</div>
+        </div>
+
+        <div class="sim-layout">
+          <div class="canvas-wrapper card">
+            <div id="ambulanceBanner" class="ambulance-banner hidden" role="status">
+              AMBULANCE PRIORITY ACTIVE &mdash; SAFE PHASE TRANSITION IN PROGRESS
+            </div>
+            <canvas id="trafficCanvas" width="720" height="720" aria-label="Four-way Indian left-hand traffic intersection canvas"></canvas>
+            <div class="canvas-legend">
+              <span><i class="legend-box bike" aria-hidden="true"></i>Two-Wheeler</span>
+              <span><i class="legend-box auto" aria-hidden="true"></i>Auto-Rickshaw</span>
+              <span><i class="legend-box car" aria-hidden="true"></i>Car</span>
+              <span><i class="legend-box bus" aria-hidden="true"></i>Bus</span>
+              <span><i class="legend-box amb" aria-hidden="true"></i>Ambulance</span>
+            </div>
+          </div>
+
+          <div class="controls-panel">
+            <div class="card control-group">
+              <div class="group-title-row">
+                <h3>1. Playback &amp; Emergency</h3>
+                <span class="shortcut-hint">Space &bull; R &bull; A</span>
+              </div>
+              <div class="btn-row">
+                <button id="btnStart" type="button" class="btn btn-success" title="Start simulation (Space)">Start</button>
+                <button id="btnPause" type="button" class="btn btn-warning" title="Pause simulation (Space)">Pause</button>
+                <button id="btnReset" type="button" class="btn btn-danger" title="Reset simulation (R)">Reset</button>
+              </div>
+              <div class="speed-row">
+                <span>Speed Multiplier:</span>
+                <div class="btn-group" role="group" aria-label="Simulation speed">
+                  <button type="button" class="btn btn-sm speed-btn active" data-speed="1">1x</button>
+                  <button type="button" class="btn btn-sm speed-btn" data-speed="2">2x</button>
+                  <button type="button" class="btn btn-sm speed-btn" data-speed="5">5x</button>
+                </div>
+              </div>
+              <button id="btnAmbulance" type="button" class="btn btn-emergency full-width" title="Spawn emergency ambulance (A)">
+                Spawn Emergency Ambulance
+              </button>
+              <div id="ambulanceStatus" class="status-text">Ambulance Dispatch: Standby (0 active/queued)</div>
+            </div>
+
+            <div class="card control-group">
+              <h3>2. Signal Controller</h3>
+              <label for="controllerSelect" class="sr-only">Select signal controller</label>
+              <select id="controllerSelect" class="form-select">
+                <option value="fixed">Fixed-Time Controller (20s Green)</option>
+                <option value="adaptive">Adaptive Controller (8s Min / 42s Max Green)</option>
+                <option value="ai">AI Controller (Tabular Q-Learning)</option>
+              </select>
+
+              <div class="ai-controls">
+                <div class="episode-row">
+                  <label for="trainEpisodesSelect">Training Episodes:</label>
+                  <select id="trainEpisodesSelect" class="form-select compact-select">
+                    <option value="60">60 Episodes</option>
+                    <option value="120">120 Episodes</option>
+                    <option value="240" selected>240 Episodes</option>
+                    <option value="360">360 Episodes</option>
+                  </select>
+                </div>
+                <div class="btn-row">
+                  <button id="btnTrainAI" type="button" class="btn btn-primary" title="Train isolated Q-learning agent">Train AI</button>
+                  <button id="btnCancelTrain" type="button" class="btn btn-outline" disabled title="Cancel active training">Cancel Train</button>
+                  <button id="btnResetQ" type="button" class="btn btn-outline" title="Clear saved Q-table">Reset Q-Table</button>
+                </div>
+                <div class="progress-container" aria-label="AI training progress">
+                  <div id="trainProgressBar" class="progress-bar"></div>
+                </div>
+                <div id="trainStatus" class="status-text">Q-Table: Untrained (0 states | Neutral action=0 on unseen states)</div>
+              </div>
+            </div>
+
+            <div class="card control-group">
+              <h3>3. Traffic Demand &amp; Presets</h3>
+              <div class="preset-grid" role="group" aria-label="Traffic presets">
+                <button type="button" class="btn btn-sm preset-btn active" data-preset="normal" title="Balanced 0.35 veh/s on all roads">Normal</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="morning" title="Heavy North/South morning commute">Morning Peak</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="evening" title="Heavy East/West evening commute">Evening Peak</button>
+                <button type="button" class="btn btn-sm preset-btn" data-preset="uneven" title="Asymmetric high North &amp; East load">Uneven Load</button>
+              </div>
+
+              <div class="sliders">
+                <div class="slider-item">
+                  <label for="rateNorth">North Arrival Rate: <strong id="valNorth">0.35</strong> veh/s</label>
+                  <input type="range" id="rateNorth" min="0.05" max="1.20" step="0.05" value="0.35">
+                </div>
+                <div class="slider-item">
+                  <label for="rateSouth">South Arrival Rate: <strong id="valSouth">0.35</strong> veh/s</label>
+                  <input type="range" id="rateSouth" min="0.05" max="1.20" step="0.05" value="0.35">
+                </div>
+                <div class="slider-item">
+                  <label for="rateEast">East Arrival Rate: <strong id="valEast">0.35</strong> veh/s</label>
+                  <input type="range" id="rateEast" min="0.05" max="1.20" step="0.05" value="0.35">
+                </div>
+                <div class="slider-item">
+                  <label for="rateWest">West Arrival Rate: <strong id="valWest">0.35</strong> veh/s</label>
+                  <input type="range" id="rateWest" min="0.05" max="1.20" step="0.05" value="0.35">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="dashboard" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="eyebrow">Live Telemetry &amp; Seeded Evaluation</span>
+            <h2>Dashboard &amp; Multi-Seed Controller Benchmark</h2>
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="card metric-card">
+            <div class="metric-top">
+              <span class="metric-label">Signal Phase &amp; Timer</span>
+              <svg class="phase-ring" width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                <circle class="ring-bg" cx="18" cy="18" r="15" fill="none" stroke-width="3"></circle>
+                <circle id="phaseRingCircle" class="ring-fg" cx="18" cy="18" r="15" fill="none" stroke-width="3" stroke-dasharray="94.25" stroke-dashoffset="0"></circle>
+              </svg>
+            </div>
+            <span id="metricPhase" class="metric-value highlight-cyan">NS GREEN</span>
+            <span id="metricCountdown" class="metric-sub">Remaining: 20.0s / 20s</span>
+          </div>
+
+          <div class="card metric-card">
+            <div class="metric-top">
+              <span class="metric-label">Avg Waiting Time</span>
+              <span id="waitTrendBadge" class="trend-pill neutral">&mdash; Live</span>
+            </div>
+            <span id="metricAvgWait" class="metric-value">0.0 s</span>
+            <span class="metric-sub">Queued, pending &amp; passed vehicles</span>
+          </div>
+
+          <div class="card metric-card">
+            <div class="metric-top">
+              <span class="metric-label">Vehicles Passed</span>
+              <span id="tpTrendBadge" class="trend-pill positive">Rate</span>
+            </div>
+            <span id="metricPassed" class="metric-value">0</span>
+            <span id="metricThroughput" class="metric-sub">Throughput: 0.0 veh/min</span>
+          </div>
+
+          <div class="card metric-card">
+            <div class="metric-top">
+              <span class="metric-label">Queued per Road</span>
+              <span class="trend-pill neutral">LHT</span>
+            </div>
+            <div class="queue-pills">
+              <span>N: <strong id="qNorth">0</strong></span>
+              <span>S: <strong id="qSouth">0</strong></span>
+              <span>E: <strong id="qEast">0</strong></span>
+              <span>W: <strong id="qWest">0</strong></span>
+            </div>
+            <span id="metricTotalQueue" class="metric-sub">Total Queued (incl. pending): 0</span>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div class="card chart-card">
+            <h3>Live Average Waiting Time (Seconds)</h3>
+            <div id="liveWaitChartStatus" class="status-text">Waiting for live simulation samples...</div>
+            <div class="chart-box">
+              <canvas id="liveWaitChart" aria-label="Live average waiting time line chart"></canvas>
+            </div>
+          </div>
+          <div class="card chart-card">
+            <h3>AI Training Reward Curve (By Episode)</h3>
+            <div id="trainingChartStatus" class="status-text">No training episodes recorded yet.</div>
+            <div class="chart-box">
+              <canvas id="trainingChart" aria-label="AI training reward per episode chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="card benchmark-card">
+          <div class="benchmark-header">
+            <div>
+              <h3>Multi-Seed Head-to-Head Benchmark (24 Unseen Seeds, 60s Warm-Up)</h3>
+              <p>Runs Fixed-Time (15s, 20s, 30s), Adaptive, and AI (Q-Learning) across 24 unseen seeds after a 60s warm-up and 240s measurement window using identical arrival streams.</p>
+            </div>
+            <div class="btn-row benchmark-actions">
+              <button id="btnCompare" type="button" class="btn btn-primary">Compare Controllers</button>
+              <button id="btnCancelBenchmark" type="button" class="btn btn-outline" disabled>Cancel Benchmark</button>
+              <button id="btnExportCsv" type="button" class="btn btn-secondary">Export CSV</button>
+              <button id="btnCopySummary" type="button" class="btn btn-secondary">Copy Summary</button>
+            </div>
+          </div>
+
+          <div class="progress-container" aria-label="Benchmark progress">
+            <div id="benchmarkProgressBar" class="progress-bar"></div>
+          </div>
+          <div id="compareStatus" class="status-text">Click "Compare Controllers" to run multi-seed unseen evaluation.</div>
+          <div id="fairnessCheckStatus" class="status-text">Arrival Fairness Check: Pending benchmark run.</div>
+
+          <div class="benchmark-results">
+            <div class="table-responsive">
+              <table class="data-table" id="benchmarkTable">
+                <thead>
+                  <tr>
+                    <th>Controller</th>
+                    <th>Avg Wait (s) Mean &plusmn; SD</th>
+                    <th>Wait % vs Fixed-20s</th>
+                    <th>Throughput (veh/min) Mean &plusmn; SD</th>
+                    <th>Queue (veh) Mean &plusmn; SD</th>
+                  </tr>
+                </thead>
+                <tbody id="benchmarkTableBody">
+                  <tr>
+                    <td colspan="5" class="text-center">No benchmark results yet. Click "Compare Controllers".</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="chart-box benchmark-chart-box">
+              <div id="compareChartStatus" class="status-text">Chart updates after benchmark completes.</div>
+              <canvas id="compareChart" aria-label="Controller comparison bar chart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="eyebrow">Reinforcement Learning Architecture</span>
+            <h2>How the Q-Learning Controller Works</h2>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>1. State Space &amp; Parameter Decay</h3>
+            <ul class="clean-list">
+              <li><strong>Green vs. Waiting Pair Queues:</strong> At decision points (every 1.0s once <code>phaseElapsed &gt;= 8s</code>), the state evaluates the queue on the currently green direction pair (<code>N+S</code> on phase 0, <code>E+W</code> on phase 1) and the queue on the waiting direction pair.</li>
+              <li><strong>Queue &amp; Advantage Buckets:</strong> Queue counts (including pending entry vehicles) map to six buckets: <code>0</code>, <code>1-2</code>, <code>3-5</code>, <code>6-9</code>, <code>10-15</code>, and <code>16+</code>. A waiting-minus-green demand advantage bucket (<code>&lt;-3</code>, <code>-3..-1</code>, <code>0..1</code>, <code>2..5</code>, <code>6+</code>) captures relative pressure.</li>
+              <li><strong>Elapsed Green Buckets &amp; Phase:</strong> Elapsed green time maps to five buckets: <code>&lt;8s</code>, <code>8-15s</code>, <code>16-25s</code>, <code>26-35s</code>, and <code>36s+</code>, combined with <code>activePhase</code> (<code>0</code> or <code>1</code>).</li>
+              <li><strong>Linear Decay Across Episodes:</strong> Learning rate (<code>alpha</code>: <code>0.28 &rarr; 0.03</code>) and exploration rate (<code>epsilon</code>: <code>0.85 &rarr; 0.02</code>) decay smoothly across the selected episode count.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>2. Interval Reward, Unseen States &amp; Isolation</h3>
+            <ul class="clean-list">
+              <li><strong>Interval Reward with Switch Cost:</strong> Penalties accumulate continuously across the full elapsed interval between decisions (including green, 2.5s yellow, and 1.5s all-red), adding a switch penalty (<code>1.8</code>) when action <code>1</code> (<code>SWITCH</code>) is taken, discounted by <code>0.96^elapsed</code> and clamped to <code>[-40, 0]</code>.</li>
+              <li><strong>Honest Unseen State Action:</strong> There is no hand-written tie-break rule. For unseen states or tied Q-values, the controller returns neutral action <code>0</code> (<code>KEEP</code>), while forcing action <code>1</code> (<code>SWITCH</code>) at <code>maxGreen = 45s</code>. Visited state count and unseen encounter percentage are tracked and displayed.</li>
+              <li><strong>Isolated Training &amp; Separate RNGs:</strong> Training runs in batches on a separate <code>candidateAgent</code> across varied demand profiles and training seeds using a dedicated exploration RNG, then copies the Q-table to <code>liveAgent</code> upon completion. Live and benchmark runs never modify the Q-table.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="limitations" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="eyebrow">Scope &amp; Honest Findings</span>
+            <h2>Limitations &amp; Future Scope</h2>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Current Simulation Limitations</h3>
+            <ul class="clean-list">
+              <li><strong>Simulation Only:</strong> Runs strictly in the browser using a 2D physics model; not connected to real cameras, inductive loops, or physical traffic signals.</li>
+              <li><strong>Single Isolated Intersection:</strong> Models one four-way LHT intersection with straight-through movement and no upstream/downstream coordination or turning lanes.</li>
+              <li><strong>Tabular Discretization &amp; Switching Overhead:</strong> Coarse bucket boundaries and the 4.0s total yellow + all-red clearance cost mean frequent switching under heavy unidirectional demand can incur higher delay than well-tuned fixed or pressure-responsive greens.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Future Engineering Scope</h3>
+            <ul class="clean-list">
+              <li><strong>Sensor &amp; Edge Vision Pipeline:</strong> Connecting real detector counts or camera analytics through a separate ingestion layer.</li>
+              <li><strong>Multi-Intersection Coordination:</strong> Scaling to corridor-level agents and continuous state approximation (such as function approximation or policy gradients).</li>
+              <li><strong>Emergency Corridor Preemption:</strong> Extending safe FIFO phase transitions across consecutive signals along emergency routes.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="requirements" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="eyebrow">Traceability Matrix</span>
+            <h2>Project Requirements (Jira Tasks)</h2>
+            <p class="section-note">Each requirement is implemented in plain client-side JavaScript and linked to its live section on this page.</p>
+          </div>
+        </div>
+
+        <div class="req-grid">
+          <article class="card req-card">
+            <div class="req-id">ITSC-14</div>
+            <h3>Four-Way LHT Intersection</h3>
+            <p>Renders roads, lane dividers, stop lines, four signal heads, and left-hand traffic positioning on high-DPI canvas.</p>
+            <a href="#simulation" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-15</div>
+            <h3>Seeded Spawning &amp; Pending Queue</h3>
+            <p>Generates mixed vehicles per road via seeded arrivals and buffers blocked entries in a pending queue with wait tracking.</p>
+            <a href="#simulation" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-16</div>
+            <h3>Safe Vehicle Physics &amp; Clearance</h3>
+            <p>Enforces car-following gaps, red stops, yellow stopping-distance continuation, no reverse/instant stops, and intersection clearance.</p>
+            <a href="#simulation" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-17</div>
+            <h3>Browser-Based Control Interface</h3>
+            <p>Provides sticky navigation, theme toggle, presets, sliders, ambulance dispatch, keyboard shortcuts, and Chart.js fallback.</p>
+            <a href="#home" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-18</div>
+            <h3>Q-Learning State Space</h3>
+            <p>Encodes green-pair queue bucket, waiting-pair queue bucket, demand difference bucket, elapsed-green bucket, and active phase.</p>
+            <a href="#how-it-works" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-19</div>
+            <h3>Interval-Accumulated Reward</h3>
+            <p>Accumulates queue and wait penalties plus switch cost across full inter-decision intervals and discounts by elapsed time.</p>
+            <a href="#how-it-works" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-20</div>
+            <h3>Isolated Tabular Q-Learning</h3>
+            <p>Trains a separate candidate agent with decaying alpha and epsilon across varied demand and seeds, then copies to live AI.</p>
+            <a href="#simulation" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-21</div>
+            <h3>Fixed-Time Controller</h3>
+            <p>Switches signal phases after equal green durations and supports multiple green settings during benchmarking.</p>
+            <a href="#dashboard" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-22</div>
+            <h3>Adaptive Controller</h3>
+            <p>Adjusts phase switching dynamically using queue lengths, waiting times, and minimum/maximum green bounds.</p>
+            <a href="#dashboard" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-26</div>
+            <h3>Vehicle Throughput Telemetry</h3>
+            <p>Tracks vehicles passed and throughput in vehicles per minute both in real time and across benchmark trials.</p>
+            <a href="#dashboard" class="req-link">Jump to demo &rarr;</a>
+          </article>
+
+          <article class="card req-card">
+            <div class="req-id">ITSC-27</div>
+            <h3>Multi-Seed Statistical Benchmark</h3>
+            <p>Compares controllers across 24 unseen seeds after a 60s warm-up with mean, standard deviation, CSV export, and summary copy.</p>
+            <a href="#dashboard" class="req-link">Jump to demo &rarr;</a>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p><strong>AI-Based Traffic Congestion Control System</strong> &mdash; Simulation Only (Not connected to live cameras or physical signals).</p>
+      <p class="footer-jira">Completed Jira Tasks: ITSC-14, ITSC-15, ITSC-16, ITSC-17, ITSC-18, ITSC-19, ITSC-20, ITSC-21, ITSC-22, ITSC-26, ITSC-27.</p>
+    </div>
+  </footer>
+
+  <script src="controllers.js"></script>
+  <script src="simulation.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
